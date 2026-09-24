@@ -11,8 +11,8 @@ logger = logging.getLogger("remidionak")
 
 DEFAULT_TZ = "Europe/Vilnius"
 
-# In-memory conversation state for the /add flow.
-# chat_id -> {"step": "title" | "date" | "time", "title": str, "event_date": date}
+# In-memory conversation state for multi-message commands (/add, /remindertime).
+# chat_id -> {"step": "title" | "date" | "time" | "remindertime", "title": str, "event_date": date}
 PENDING = {}
 
 DATE_FORMATS = ["%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%Y"]
@@ -234,16 +234,27 @@ def register(bot: telebot.TeleBot):
         parts = message.text.split(maxsplit=1)
         arg = parts[1].strip() if len(parts) > 1 else ""
         if not arg:
+            # No time given inline: ask for it and take the next message.
+            PENDING[message.chat.id] = {"step": "remindertime"}
             current = user_reminder_time(user).strftime("%H:%M")
             bot.reply_to(
                 message,
-                f"Daily digest time: <b>{current}</b>\nChange it: /remindertime HH:MM (e.g. /remindertime 08:30)",
+                f"Daily digest time: <b>{current}</b>\n"
+                "Send the new time (HH:MM, e.g. 08:30), or /cancel",
             )
             return
-        t = None if arg.lower() in SKIP_WORDS else parse_time(arg)
+        PENDING.pop(message.chat.id, None)
+        apply_reminder_time(message, user, arg)
+
+    def apply_reminder_time(message, user, text):
+        """Returns False (after telling the user) if text isn't a valid time."""
+        t = None if text.lower() in SKIP_WORDS else parse_time(text)
         if t is None:
-            bot.reply_to(message, "I didn't understand the time. Format: HH:MM, e.g. /remindertime 08:30")
-            return
+            bot.reply_to(
+                message,
+                "I didn't understand the time. Format: HH:MM, e.g. 08:30. Try again or /cancel",
+            )
+            return False
         # The reminder check sends once now >= reminder_time and today's digest
         # isn't marked as sent. Reset that mark so the new time is honoured
         # as the user expects: a time still ahead today fires today (even if
@@ -260,6 +271,7 @@ def register(bot: telebot.TeleBot):
             f"✅ I'll send the 2-week digest daily at <b>{t.strftime('%H:%M')}</b> "
             f"(next one {when}).",
         )
+        return True
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith("tz:"))
     def cb_timezone(call):
@@ -282,6 +294,12 @@ def register(bot: telebot.TeleBot):
         if not state:
             return
         step = state["step"]
+
+        if step == "remindertime":
+            user = db.get_or_create_user(message.chat.id)
+            if apply_reminder_time(message, user, message.text.strip()):
+                PENDING.pop(message.chat.id, None)
+            return
 
         if step == "title":
             title = message.text.strip()

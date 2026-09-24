@@ -17,7 +17,8 @@ service using Telegram webhooks.
 - `/delete ID` — delete an event (ID from `/list`)
 - `/timezone <search>` — search and set your timezone, e.g. `/timezone Vilnius`
 - `/remindertime HH:MM` — when to send the daily 2-week digest (default 22:00);
-  without an argument it shows the current time
+  without an argument it shows the current time and takes the new one from
+  your next message
 - `/cancel` — cancel whatever `/add` flow is in progress
 
 ## Why a webhook + a `/tick` endpoint?
